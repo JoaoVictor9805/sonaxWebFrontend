@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useEffect } from "react";
-import axios from 'axios';
+import api from "./service/api";
 
 function App() {
 
@@ -10,36 +10,91 @@ function App() {
 
   const [dados, setDados] = useState([]);
 
-  async function adicionarPessoa(evento) {
+  const [editandoId, setEditandoId] = useState(null);
+
+  const [carregando, setCarregando] = useState(true);
+  const [erro, setErro] = useState('');
+
+  // --- BLOCO 1: FUNÇÕES DE TELA (sem chamada de API) ---
+
+  function iniciarEdicao(dado) {
+    setEditandoId(dado.id);
+    setNome(dado.nome);
+    setCPF(dado.cpf);
+    setData(dado.data_nascimento);
+    setErro('');
+  }
+
+  function limparFormulario() {
+    setEditandoId(null);
+    setNome('');
+    setCPF('');
+    setData('');
+    setErro('');
+  }
+
+  // --- BLOCO 2: FUNÇÕES DE API ---
+
+  async function salvarPessoa(evento) {
     evento.preventDefault();
+    setErro('');
+
+    const pessoa = {
+      nome: nome,
+      cpf: cpf,
+      data_nascimento: data_nascimento
+    };
 
     try {
-      const response = await axios.post(
-        import.meta.env.VITE_API_URL,
-        {
-          nome: nome,
-          cpf: cpf,
-          data_nascimento: data_nascimento
-        }
-      );
+      if (editandoId === null) {
+        // Modo criar (POST)
+        const response = await api.post('/dados', pessoa);
+        setDados([...dados, response.data]);
+      } else {
+        // Modo editar (PUT)
+        const response = await api.put(`/dados/${editandoId}`, pessoa);
+        setDados(
+          dados.map((dado) => (dado.id === editandoId ? response.data : dado))
+        );
+      }
 
-      setDados([...dados, response.data])
-      setNome('');
-      setCPF('');
-      setData('');
+      limparFormulario();
+
 
     } catch (erro) {
-      console.error('Erro ao cadastrar', erro);
+      console.error('Erro ao salvar', erro);
+      setErro('Não foi possível salvar. Confira os campos e se o servidor está ligado.');
+    }
+  }
+
+  async function excluirPessoa(id) {
+    setErro('');
+
+    try {
+      await api.delete(`/dados/${id}`);
+      setDados(dados.filter((dado) => dado.id !== id));
+
+      if (editandoId === id) {
+        cancelarEdicao();
+      }
+    } catch (err) {
+      console.error('Erro ao excluir:', err);
+      setErro('Não foi possível excluir a pessoa.');
     }
   }
 
   useEffect(() => {
     async function buscarDados() {
       try {
-        const response = await axios.get(import.meta.env.VITE_API_URL);
+        setErro('');
+        setCarregando(true);
+        const response = await api.get('/dados');
         setDados(response.data)
       } catch (erro) {
         console.error('Erro ao buscar', erro);
+        setErro('Não foi possível carregar os dados. Verifique se o servidor está ligado.')
+      } finally {
+        setCarregando(false);
       }
     }
 
@@ -48,7 +103,7 @@ function App() {
 
   return (
     <>
-      <form onSubmit={adicionarPessoa}>
+      <form onSubmit={salvarPessoa}>
 
         <div>
           <label htmlFor="nome">Nome: </label>
@@ -83,30 +138,44 @@ function App() {
           />
         </div>
 
-        <button type="submit"> Adicionar </button>
+        <button type="submit">
+          {editandoId === null ? 'Adicionar' : 'Salvar alterações'}
+        </button>
+
+        {editandoId !== null && (
+          <button type="button" onClick={limparFormulario}>
+            Cancelar
+          </button>
+        )}
 
       </form>
 
-      {
-        dados.length !== 0 ? (
-          <div>
-            <h1>Dados obtidos: </h1>
-            {dados.map((dado) => (
-              <div key={dado.id}>
-                <p>Nome: {dado.nome}</p>
-                <p>CPF: {dado.cpf}</p>
-                <p>Data de nascimento: {dado.data_nascimento}</p>
-              </div>
-            ))}
-          </div>
-        ) : (
-          <p> Carregando... </p>
-        )
-      }
+      {erro && <p style={{ color: 'red' }}>{erro}</p>}
+
+      {carregando ? (
+        <p>Carregando...</p>
+      ) : dados.length === 0 ? (
+        <p>Nenhuma pessoa cadastrada ainda.</p>
+      ) : (
+        <div>
+          <h1>Dados obtidos:</h1>
+          {dados.map((dado) => (
+            <div key={dado.id}>
+              <p>Nome: {dado.nome}</p>
+              <p>CPF: {dado.cpf}</p>
+              <p>Data de nascimento: {dado.data_nascimento}</p>
+              <button type="button" onClick={() => iniciarEdicao(dado)}>
+                Editar
+              </button>
+              <button type="button" onClick={() => excluirPessoa(dado.id)}>
+                Excluir
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
     </>
-
-  )
-
+  );
 }
 
 export default App;
